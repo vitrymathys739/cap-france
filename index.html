@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Cap France — Les lieux incontournables</title>
+  <title>Cap France — Carte interactive</title>
+
+  <!-- Style obligatoire de Leaflet (vérifie que l'URL complète se termine par leaflet.css) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -11,14 +14,27 @@
   <header>
     <h1>🧭 Cap France</h1>
     <p>Explore les meilleures adresses par région, département et ville</p>
-    <p>Pour découvrir une merveille de France, clique sur un point de la carte !</p>
   </header>
 
   <main>
     <div class="conteneur-carte">
-      <iframe width="425" height="350" src="https://www.openstreetmap.org/export/embed?bbox=-13.381347656250002%2C39.825413103424786%2C18.039550781250004%2C52.78947558139887&amp;layer=mapnik" style="border: 1px solid black"></iframe><br/>
-       </div>
+      <!-- Onglets en haut à gauche du cadre -->
+      <div class="onglets-carte">
+        <button type="button" class="onglet actif" id="btn-tab-france">🇫🇷 France</button>
+        <button type="button" class="onglet" id="btn-tab-regions">🗺️ Régions et Départements</button>
+      </div>
+
+      <!-- Carte 1 : France à points (affichée par défaut) -->
+      <div id="carte-france" class="zone-carte"></div>
+
+      <!-- Carte 2 : Régions colorées (masquée par défaut) -->
+      <div id="carte-regions" class="zone-carte cache"></div>
+    </div>
   </main>
+
+  <!-- Script officiel de Leaflet (vérifie que l'URL complète se termine par leaflet.js) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="js/app.js"></script>
 
 </body>
 </html>
