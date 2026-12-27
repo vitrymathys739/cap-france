@@ -30,6 +30,106 @@
       <!-- Carte 2 : Régions colorées (masquée par défaut) -->
       <div id="carte-regions" class="zone-carte cache"></div>
     </div>
+
+    <!-- ========================================= -->
+    <!-- PANNEAU CONNEXION ADMIN (/adminlock)      -->
+    <!-- ========================================= -->
+    <section id="panneau-admin" class="cache" aria-label="Administration Cap France">
+      <div id="admin-login-box">
+        <h2>Connexion Admin</h2>
+        <form id="form-admin-login">
+          <label for="admin-email">Adresse e-mail</label>
+          <input type="email" id="admin-email" name="email" required autocomplete="username" />
+
+          <label for="admin-password">Mot de passe</label>
+          <input type="password" id="admin-password" name="password" required autocomplete="current-password" />
+
+          <button type="submit" id="btn-admin-login">Se connecter</button>
+        </form>
+        <p id="admin-message" role="status" aria-live="polite"></p>
+      </div>
+
+      <div id="admin-session-box" class="cache">
+        <p>Connecté en tant que : <strong id="admin-user-email"></strong></p>
+        <button type="button" id="btn-admin-logout">Se déconnecter</button>
+
+        <h3>Ajouter une ville ou un lieu</h3>
+        <form id="form-admin-ajout">
+          <label for="point-type">Type</label>
+          <select id="point-type" name="type" required>
+            <option value="lieu">Lieu (épingle bleue)</option>
+            <option value="ville">Ville (épingle rouge)</option>
+          </select>
+
+          <label for="point-nom">Nom</label>
+          <input type="text" id="point-nom" name="nom" required />
+
+          <label for="point-departement">Département (ex. 01, 59, 67)</label>
+          <input type="text" id="point-departement" name="departement" required maxlength="3" />
+
+          <label for="point-ville-parente">Ville parente (vide si hors-ville ou si type = ville)</label>
+          <input type="text" id="point-ville-parente" name="ville_parente" />
+
+          <label for="point-zoom">Zoom (optionnel, ex. 13 ou 14 pour une ville)</label>
+          <input type="number" id="point-zoom" name="zoom" min="1" max="19" step="1" />
+
+          <label for="point-lat">Latitude</label>
+          <input type="number" id="point-lat" name="lat" required step="any" />
+
+          <label for="point-lng">Longitude</label>
+          <input type="number" id="point-lng" name="lng" required step="any" />
+
+          <label for="point-description">Description</label>
+          <textarea id="point-description" name="description" rows="2"></textarea>
+
+          <button type="submit" id="btn-admin-ajouter">Enregistrer dans Supabase</button>
+        </form>
+        <p id="admin-ajout-message" role="status" aria-live="polite"></p>
+
+        <hr />
+        <h3>Modifier une ville ou un lieu existant</h3>
+        <label for="select-point-modifier">Choisir un point à modifier</label>
+        <select id="select-point-modifier">
+          <option value="">-- Sélectionner un point --</option>
+        </select>
+
+        <form id="form-admin-modification" class="cache">
+          <input type="hidden" id="modif-point-id" />
+
+          <label for="modif-point-type">Type</label>
+          <select id="modif-point-type" name="type" required>
+            <option value="lieu">Lieu (épingle bleue)</option>
+            <option value="ville">Ville (épingle rouge)</option>
+          </select>
+
+          <label for="modif-point-nom">Nom</label>
+          <input type="text" id="modif-point-nom" name="nom" required />
+
+          <label for="modif-point-departement">Département</label>
+          <input type="text" id="modif-point-departement" name="departement" required maxlength="3" />
+
+          <label for="modif-point-ville-parente">Ville parente</label>
+          <input type="text" id="modif-point-ville-parente" name="ville_parente" />
+
+          <label for="modif-point-zoom">Zoom</label>
+          <input type="number" id="modif-point-zoom" name="zoom" min="1" max="19" step="1" />
+
+          <label for="modif-point-lat">Latitude</label>
+          <input type="number" id="modif-point-lat" name="lat" required step="any" />
+
+          <label for="modif-point-lng">Longitude</label>
+          <input type="number" id="modif-point-lng" name="lng" required step="any" />
+
+          <button type="button" id="btn-modif-capturer-vue">📌 Prendre la vue actuelle</button>
+
+          <label for="modif-point-description">Description</label>
+          <textarea id="modif-point-description" name="description" rows="2"></textarea>
+
+          <button type="submit" id="btn-admin-modifier">Enregistrer les modifications</button>
+        </form>
+        <p id="admin-modif-message" role="status" aria-live="polite"></p>
+      </div>
+    </section>
   </main>
 
   <!-- Script officiel de Leaflet (vérifie que l'URL complète se termine par leaflet.js) -->

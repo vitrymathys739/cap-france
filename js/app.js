@@ -347,8 +347,9 @@ Promise.all([
     donneesTousDepartements = donneesDeps;
     donneesCapFrance = pointsSupabase;
 
-    // Remplit la Carte 1 une fois les points reçus de Supabase
+    // Remplit la Carte 1 et la liste de modification admin une fois les points reçus
     afficherLieuxSurCarteFrance();
+    peuplerListeModificationAdmin();
 
     let indexCouleur = 0;
     coucheRegions = L.geoJSON(donneesRegions, {
@@ -414,3 +415,441 @@ window.addEventListener('load', () => {
     carteRegions.invalidateSize();
   }, 50);
 });
+
+// =========================================
+// 5. CONNEXION ADMIN (/adminlock ou #adminlock)
+// =========================================
+let sessionAdmin = null; // { access_token, expires_at, user }
+
+function estAccesAdminLockActif() {
+  const cheminNormalise = window.location.pathname.replace(/\/+$/, "");
+  const params = new URLSearchParams(window.location.search);
+
+  return (
+    cheminNormalise === "/adminlock" ||
+    cheminNormalise.endsWith("/adminlock") ||
+    window.location.hash === "#adminlock" ||
+    params.get("admin") === "adminlock"
+  );
+}
+
+function afficherEtatConnexionAdmin(utilisateur) {
+  const loginBox = document.getElementById("admin-login-box");
+  const sessionBox = document.getElementById("admin-session-box");
+  const emailLabel = document.getElementById("admin-user-email");
+
+  if (!loginBox || !sessionBox) return;
+
+  if (utilisateur && utilisateur.email) {
+    loginBox.classList.add("cache");
+    sessionBox.classList.remove("cache");
+    if (emailLabel) emailLabel.textContent = utilisateur.email;
+  } else {
+    loginBox.classList.remove("cache");
+    sessionBox.classList.add("cache");
+    if (emailLabel) emailLabel.textContent = "";
+  }
+}
+
+function definirMessageAdmin(texte, estErreur = false) {
+  const msgEl = document.getElementById("admin-message");
+  if (!msgEl) return;
+  msgEl.textContent = texte;
+  msgEl.style.color = estErreur ? "#dc2626" : "#0f172a";
+}
+
+function definirMessageAjoutAdmin(texte, estErreur = false) {
+  const el = document.getElementById("admin-ajout-message");
+  if (!el) return;
+  el.textContent = texte;
+  el.style.color = estErreur ? "#dc2626" : "#15803d";
+}
+
+function definirMessageModifAdmin(texte, estErreur = false) {
+  const el = document.getElementById("admin-modif-message");
+  if (!el) return;
+  el.textContent = texte;
+  el.style.color = estErreur ? "#dc2626" : "#15803d";
+}
+
+function peuplerListeModificationAdmin() {
+  const select = document.getElementById("select-point-modifier");
+  if (!select) return;
+
+  const valeurActuelle = select.value;
+  select.innerHTML = '<option value="">-- Sélectionner un point --</option>';
+
+  donneesCapFrance.forEach((point) => {
+    const option = document.createElement("option");
+    option.value = String(point.id);
+    const repere = point.type === "ville" ? "🔴" : "🔵";
+    option.textContent = `${repere} ${point.nom} (${point.departement})`;
+    select.appendChild(option);
+  });
+
+  if (valeurActuelle) {
+    select.value = valeurActuelle;
+  }
+}
+
+async function connecterAdminSupabase(email, password) {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ email, password })
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.msg || data.error_description || "Identifiants invalides");
+  }
+
+  return data;
+}
+
+async function insererPointSupabase(payload, accessToken) {
+  const url = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+      Prefer: "return=representation"
+    },
+    body: JSON.stringify(payload)
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || data.msg || `Erreur INSERT Supabase (${res.status})`);
+  }
+
+  return data;
+}
+
+async function mettreAJourPointSupabase(id, payload, accessToken) {
+  const url = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=eq.${encodeURIComponent(id)}`;
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+      Prefer: "return=representation"
+    },
+    body: JSON.stringify(payload)
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || data.msg || `Erreur PATCH Supabase (${res.status})`);
+  }
+
+  return data;
+}
+
+async function rafraichirPointsCartes() {
+  donneesCapFrance = await chargerPointsDepuisSupabase();
+  afficherLieuxSurCarteFrance();
+  peuplerListeModificationAdmin();
+
+  if (niveauActuel === "departement-zoom" && memoireDepartement) {
+    ouvrirDepartement(memoireDepartement.code, memoireDepartement.bounds);
+  }
+}
+
+// =========================================
+// 6. BOUTON ADMIN : ENREGISTRER LA VUE
+// =========================================
+const ControleEnregistrerVue = L.Control.extend({
+  options: {
+    position: 'topright'
+  },
+
+  onAdd: function (carteCible) {
+    const btn = L.DomUtil.create('button', 'btn-admin-enregistrer-vue');
+    btn.type = 'button';
+    btn.title = 'Capturer lat, lng et zoom de la vue actuelle';
+    btn.textContent = '📌 Enregistrer la vue';
+
+    btn.style.padding = '7px 11px';
+    btn.style.background = '#1d4ed8';
+    btn.style.color = '#ffffff';
+    btn.style.border = 'none';
+    btn.style.borderRadius = '8px';
+    btn.style.fontWeight = '600';
+    btn.style.fontSize = '0.85rem';
+    btn.style.cursor = 'pointer';
+    btn.style.boxShadow = '0 2px 8px rgba(15, 23, 42, 0.25)';
+
+    L.DomEvent.disableClickPropagation(btn);
+    L.DomEvent.on(btn, 'click', (e) => {
+      L.DomEvent.stopPropagation(e);
+      capturerVueCarteDansFormulaire(carteCible);
+    });
+
+    return btn;
+  }
+});
+
+const controleVueFrance = new ControleEnregistrerVue();
+const controleVueRegions = new ControleEnregistrerVue();
+let controlesVueAjoutes = false;
+
+function capturerVueCarteDansFormulaire(carteCible) {
+  if (!sessionAdmin || !sessionAdmin.access_token) {
+    definirMessageAjoutAdmin("Connecte-toi d'abord en admin pour capturer la vue.", true);
+    return;
+  }
+
+  const centre = carteCible.getCenter();
+  const zoomActuel = carteCible.getZoom();
+
+  const latArrondi = Number(centre.lat.toFixed(6));
+  const lngArrondi = Number(centre.lng.toFixed(6));
+
+  const champLat = document.getElementById("point-lat");
+  const champLng = document.getElementById("point-lng");
+  const champZoom = document.getElementById("point-zoom");
+
+  if (champLat) champLat.value = latArrondi;
+  if (champLng) champLng.value = lngArrondi;
+  if (champZoom) champZoom.value = zoomActuel;
+
+  definirMessageAjoutAdmin(
+    `Vue capturée : lat=${latArrondi}, lng=${lngArrondi}, zoom=${zoomActuel}. Tu peux enregistrer dans Supabase.`,
+    false
+  );
+}
+
+function mettreAJourVisibiliteBoutonVueAdmin() {
+  const estConnecte = Boolean(sessionAdmin && sessionAdmin.access_token);
+
+  if (estConnecte && !controlesVueAjoutes) {
+    carteFrance.addControl(controleVueFrance);
+    carteRegions.addControl(controleVueRegions);
+    controlesVueAjoutes = true;
+  } else if (!estConnecte && controlesVueAjoutes) {
+    carteFrance.removeControl(controleVueFrance);
+    carteRegions.removeControl(controleVueRegions);
+    controlesVueAjoutes = false;
+  }
+}
+
+function synchroniserAffichageAdminLock() {
+  const sectionAdmin = document.getElementById("panneau-admin");
+  if (!sectionAdmin) return;
+
+  if (estAccesAdminLockActif()) {
+    sectionAdmin.classList.remove("cache");
+    afficherEtatConnexionAdmin(sessionAdmin?.user || null);
+    setTimeout(() => {
+      carteFrance.invalidateSize();
+      carteRegions.invalidateSize();
+    }, 50);
+  } else {
+    sectionAdmin.classList.add("cache");
+  }
+}
+
+function initialiserPanneauAdmin() {
+  const formLogin = document.getElementById("form-admin-login");
+  const btnLogout = document.getElementById("btn-admin-logout");
+  const formAjout = document.getElementById("form-admin-ajout");
+  const selectModif = document.getElementById("select-point-modifier");
+  const formModif = document.getElementById("form-admin-modification");
+  const btnCapturerModif = document.getElementById("btn-modif-capturer-vue");
+
+  peuplerListeModificationAdmin();
+
+  if (formLogin) {
+    formLogin.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      definirMessageAdmin("Connexion en cours...");
+
+      const email = document.getElementById("admin-email").value.trim();
+      const password = document.getElementById("admin-password").value;
+
+      try {
+        const authData = await connecterAdminSupabase(email, password);
+        sessionAdmin = authData;
+        formLogin.reset();
+        afficherEtatConnexionAdmin(authData.user);
+        mettreAJourVisibiliteBoutonVueAdmin();
+        definirMessageAdmin("Connexion réussie.");
+      } catch (err) {
+        sessionAdmin = null;
+        afficherEtatConnexionAdmin(null);
+        mettreAJourVisibiliteBoutonVueAdmin();
+        definirMessageAdmin(err.message || "Erreur de connexion.", true);
+      }
+    });
+  }
+
+  if (btnLogout) {
+    btnLogout.addEventListener("click", () => {
+      sessionAdmin = null;
+      afficherEtatConnexionAdmin(null);
+      mettreAJourVisibiliteBoutonVueAdmin();
+      definirMessageAdmin("Déconnecté.");
+    });
+  }
+
+  if (formAjout) {
+    formAjout.addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      if (!sessionAdmin || !sessionAdmin.access_token) {
+        definirMessageAjoutAdmin("Session expirée ou manquante : reconnecte-toi d'abord.", true);
+        return;
+      }
+
+      const type = document.getElementById("point-type").value;
+      const nom = document.getElementById("point-nom").value.trim();
+      const departement = document.getElementById("point-departement").value.trim();
+      const villeParente = type === "ville"
+        ? ""
+        : document.getElementById("point-ville-parente").value.trim();
+      const zoomRaw = document.getElementById("point-zoom").value.trim();
+      const zoom = zoomRaw === "" ? null : Number(zoomRaw);
+      const lat = Number(document.getElementById("point-lat").value);
+      const lng = Number(document.getElementById("point-lng").value);
+      const description = document.getElementById("point-description").value.trim();
+
+      if (!nom || !departement || Number.isNaN(lat) || Number.isNaN(lng)) {
+        definirMessageAjoutAdmin("Vérifie le nom, le département et les coordonnées.", true);
+        return;
+      }
+
+      definirMessageAjoutAdmin("Enregistrement en cours...", false);
+
+      try {
+        await insererPointSupabase(
+          {
+            type,
+            nom,
+            departement,
+            ville_parente: villeParente,
+            zoom,
+            description,
+            lat,
+            lng
+          },
+          sessionAdmin.access_token
+        );
+
+        formAjout.reset();
+        await rafraichirPointsCartes();
+        definirMessageAjoutAdmin("Point ajouté et cartes mises à jour.", false);
+      } catch (err) {
+        definirMessageAjoutAdmin(err.message || "Impossible d'ajouter le point.", true);
+      }
+    });
+  }
+
+  if (selectModif && formModif) {
+    selectModif.addEventListener("change", () => {
+      const point = donneesCapFrance.find((item) => String(item.id) === selectModif.value);
+      if (!point) {
+        formModif.classList.add("cache");
+        return;
+      }
+
+      formModif.classList.remove("cache");
+      document.getElementById("modif-point-id").value = point.id;
+      document.getElementById("modif-point-type").value = point.type;
+      document.getElementById("modif-point-nom").value = point.nom;
+      document.getElementById("modif-point-departement").value = point.departement;
+      document.getElementById("modif-point-ville-parente").value = point.villeParente || "";
+      document.getElementById("modif-point-zoom").value = point.zoom ?? "";
+      document.getElementById("modif-point-lat").value = point.lat;
+      document.getElementById("modif-point-lng").value = point.lng;
+      document.getElementById("modif-point-description").value = point.description || "";
+      definirMessageModifAdmin("");
+    });
+  }
+
+  if (btnCapturerModif) {
+    btnCapturerModif.addEventListener("click", () => {
+      const carteActive = !divRegions.classList.contains("cache") ? carteRegions : carteFrance;
+      const centre = carteActive.getCenter();
+      const zoomActuel = carteActive.getZoom();
+
+      document.getElementById("modif-point-lat").value = Number(centre.lat.toFixed(6));
+      document.getElementById("modif-point-lng").value = Number(centre.lng.toFixed(6));
+      document.getElementById("modif-point-zoom").value = zoomActuel;
+      definirMessageModifAdmin(
+        `Nouvelle vue copiée : lat=${centre.lat.toFixed(6)}, lng=${centre.lng.toFixed(6)}, zoom=${zoomActuel}.`
+      );
+    });
+  }
+
+  if (formModif) {
+    formModif.addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      if (!sessionAdmin || !sessionAdmin.access_token) {
+        definirMessageModifAdmin("Session expirée ou manquante : reconnecte-toi d'abord.", true);
+        return;
+      }
+
+      const id = document.getElementById("modif-point-id").value;
+      const type = document.getElementById("modif-point-type").value;
+      const nom = document.getElementById("modif-point-nom").value.trim();
+      const departement = document.getElementById("modif-point-departement").value.trim();
+      const villeParente = type === "ville"
+        ? ""
+        : document.getElementById("modif-point-ville-parente").value.trim();
+      const zoomRaw = document.getElementById("modif-point-zoom").value.trim();
+      const zoom = zoomRaw === "" ? null : Number(zoomRaw);
+      const lat = Number(document.getElementById("modif-point-lat").value);
+      const lng = Number(document.getElementById("modif-point-lng").value);
+      const description = document.getElementById("modif-point-description").value.trim();
+
+      if (!id || !nom || !departement || Number.isNaN(lat) || Number.isNaN(lng)) {
+        definirMessageModifAdmin("Vérifie les champs obligatoires avant d'enregistrer.", true);
+        return;
+      }
+
+      definirMessageModifAdmin("Mise à jour en cours...");
+
+      try {
+        await mettreAJourPointSupabase(
+          id,
+          {
+            type,
+            nom,
+            departement,
+            ville_parente: villeParente,
+            zoom,
+            description,
+            lat,
+            lng
+          },
+          sessionAdmin.access_token
+        );
+
+        await rafraichirPointsCartes();
+        definirMessageModifAdmin("Point mis à jour dans Supabase et sur les cartes.");
+      } catch (err) {
+        definirMessageModifAdmin(err.message || "Erreur lors de la modification.", true);
+      }
+    });
+  }
+
+  synchroniserAffichageAdminLock();
+}
+
+// Exécution immédiate si le DOM est déjà chargé, sinon au DOMContentLoaded
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initialiserPanneauAdmin);
+} else {
+  initialiserPanneauAdmin();
+}
+
+// Met à jour l'affichage si tu ajoutes/retires #adminlock dans l'URL
+window.addEventListener("hashchange", synchroniserAffichageAdminLock);
