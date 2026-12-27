@@ -82,6 +82,9 @@
           <label for="point-description">Description</label>
           <textarea id="point-description" name="description" rows="2"></textarea>
 
+          <label for="point-images">Images du lieu (une ou plusieurs)</label>
+          <input type="file" id="point-images" name="images" accept="image/*" multiple />
+
           <button type="submit" id="btn-admin-ajouter">Enregistrer dans Supabase</button>
         </form>
         <p id="admin-ajout-message" role="status" aria-live="polite"></p>
@@ -124,6 +127,9 @@
 
           <label for="modif-point-description">Description</label>
           <textarea id="modif-point-description" name="description" rows="2"></textarea>
+
+          <label for="modif-point-images">Ajouter des images (une ou plusieurs)</label>
+          <input type="file" id="modif-point-images" name="images" accept="image/*" multiple />
 
           <button type="submit" id="btn-admin-modifier">Enregistrer les modifications</button>
         </form>

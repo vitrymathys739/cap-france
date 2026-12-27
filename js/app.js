@@ -4,6 +4,7 @@
 const SUPABASE_URL = "https://rftngkttlgvhsiaknsya.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable___f0C1Yt2FugNPQiG8j_1w_DI17Uz90";
 const SUPABASE_TABLE = "points_interet";
+const SUPABASE_BUCKET_IMAGES = "lieux-images";
 
 // =========================================
 // 1. CARTE 1 : FRANCE À POINTS (VUE GLOBALE)
@@ -25,6 +26,42 @@ const groupeLieuxFrance = L.layerGroup().addTo(carteFrance);
 // si villeParente est vide (""), le lieu est hors-ville (visible dès le niveau département)
 // si villeParente contient le nom d'une ville, le lieu apparaît au clic sur cette ville (dans la vue département)
 let donneesCapFrance = [];
+
+function normaliserListeImages(rawImages) {
+  if (Array.isArray(rawImages)) {
+    return rawImages.filter((url) => typeof url === "string" && url.trim() !== "");
+  }
+  if (typeof rawImages === "string" && rawImages.trim() !== "") {
+    try {
+      const parsed = JSON.parse(rawImages);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((url) => typeof url === "string" && url.trim() !== "");
+      }
+    } catch (_) {
+      return [rawImages.trim()];
+    }
+  }
+  return [];
+}
+
+function genererHtmlImagesPopup(lieu) {
+  const listeImages = normaliserListeImages(lieu.images);
+  if (listeImages.length === 0) return "";
+
+  const apercus = listeImages
+    .map(
+      (url) =>
+        `<img src="${url}" alt="${lieu.nom}" style="width:100%;max-height:140px;object-fit:cover;border-radius:6px;margin-top:6px;display:block;" loading="lazy" />`
+    )
+    .join("");
+
+  return `<div class="popup-galerie">${apercus}</div>`;
+}
+
+function construireContenuPopupLieu(lieu, prefixeTitre = "") {
+  const titre = prefixeTitre ? `${prefixeTitre}${lieu.nom}` : lieu.nom;
+  return `<strong>${titre}</strong><br>${lieu.description}${genererHtmlImagesPopup(lieu)}`;
+}
 
 async function chargerPointsDepuisSupabase() {
   const url = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?select=*&order=id.asc`;
@@ -50,7 +87,8 @@ async function chargerPointsDepuisSupabase() {
       zoom: item.zoom != null ? Number(item.zoom) : null,
       description: item.description ?? "",
       lat: Number(item.lat),
-      lng: Number(item.lng)
+      lng: Number(item.lng),
+      images: normaliserListeImages(item.images)
     }))
     .filter((item) => !Number.isNaN(item.lat) && !Number.isNaN(item.lng));
 }
@@ -62,7 +100,7 @@ function afficherLieuxSurCarteFrance() {
     .filter((item) => item.type === "lieu")
     .forEach((lieu) => {
       const marqueur = L.marker([lieu.lat, lieu.lng], { icon: iconeLieuBleu })
-        .bindPopup(`<strong>${lieu.nom}</strong><br>${lieu.description}`);
+        .bindPopup(construireContenuPopupLieu(lieu));
       groupeLieuxFrance.addLayer(marqueur);
     });
 }
@@ -285,7 +323,7 @@ function ouvrirDepartement(codeDep, boundsDep) {
   );
   lieuxHorsVille.forEach(lieu => {
     const marqueurLieu = L.marker([lieu.lat, lieu.lng], { icon: iconeLieuBleu })
-      .bindPopup(`<strong>🔵 ${lieu.nom}</strong><br>${lieu.description}`);
+      .bindPopup(construireContenuPopupLieu(lieu, "🔵 "));
     groupePointsNavigation.addLayer(marqueurLieu);
   });
 
@@ -315,7 +353,7 @@ function ouvrirVille(ville) {
 
   lieuxDeLaVille.forEach(lieu => {
     const marqueurLieu = L.marker([lieu.lat, lieu.lng], { icon: iconeLieuBleu })
-      .bindPopup(`<strong>🔵 ${lieu.nom}</strong><br>${lieu.description}`);
+      .bindPopup(construireContenuPopupLieu(lieu, "🔵 "));
     groupePointsNavigation.addLayer(marqueurLieu);
     limitesVille.push([lieu.lat, lieu.lng]);
   });
@@ -508,6 +546,39 @@ async function connecterAdminSupabase(email, password) {
   }
 
   return data;
+}
+
+async function uploaderImagesLieuSupabase(files, accessToken) {
+  if (!files || files.length === 0) return [];
+
+  const urls = [];
+
+  for (const fichier of Array.from(files)) {
+    const ext = fichier.name.split(".").pop()?.toLowerCase() || "jpg";
+    const nomUnique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const cheminObjet = `lieux/${nomUnique}`;
+    const uploadUrl = `${SUPABASE_URL}/storage/v1/object/${SUPABASE_BUCKET_IMAGES}/${cheminObjet}`;
+
+    const res = await fetch(uploadUrl, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": fichier.type || "application/octet-stream",
+        "x-upsert": "false"
+      },
+      body: fichier
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || data.error || `Erreur upload image (${res.status})`);
+    }
+
+    urls.push(`${SUPABASE_URL}/storage/v1/object/public/${SUPABASE_BUCKET_IMAGES}/${cheminObjet}`);
+  }
+
+  return urls;
 }
 
 async function insererPointSupabase(payload, accessToken) {
@@ -719,15 +790,21 @@ function initialiserPanneauAdmin() {
       const lat = Number(document.getElementById("point-lat").value);
       const lng = Number(document.getElementById("point-lng").value);
       const description = document.getElementById("point-description").value.trim();
+      const inputImages = document.getElementById("point-images");
 
       if (!nom || !departement || Number.isNaN(lat) || Number.isNaN(lng)) {
         definirMessageAjoutAdmin("Vérifie le nom, le département et les coordonnées.", true);
         return;
       }
 
-      definirMessageAjoutAdmin("Enregistrement en cours...", false);
+      definirMessageAjoutAdmin("Envoi des images et enregistrement...", false);
 
       try {
+        const urlsImages = await uploaderImagesLieuSupabase(
+          inputImages?.files,
+          sessionAdmin.access_token
+        );
+
         await insererPointSupabase(
           {
             type,
@@ -737,14 +814,15 @@ function initialiserPanneauAdmin() {
             zoom,
             description,
             lat,
-            lng
+            lng,
+            images: urlsImages
           },
           sessionAdmin.access_token
         );
 
         formAjout.reset();
         await rafraichirPointsCartes();
-        definirMessageAjoutAdmin("Point ajouté et cartes mises à jour.", false);
+        definirMessageAjoutAdmin("Point et images enregistrés, cartes mises à jour.", false);
       } catch (err) {
         definirMessageAjoutAdmin(err.message || "Impossible d'ajouter le point.", true);
       }
@@ -769,6 +847,8 @@ function initialiserPanneauAdmin() {
       document.getElementById("modif-point-lat").value = point.lat;
       document.getElementById("modif-point-lng").value = point.lng;
       document.getElementById("modif-point-description").value = point.description || "";
+      const inputModifImages = document.getElementById("modif-point-images");
+      if (inputModifImages) inputModifImages.value = "";
       definirMessageModifAdmin("");
     });
   }
@@ -798,6 +878,7 @@ function initialiserPanneauAdmin() {
       }
 
       const id = document.getElementById("modif-point-id").value;
+      const pointExistant = donneesCapFrance.find((item) => String(item.id) === String(id));
       const type = document.getElementById("modif-point-type").value;
       const nom = document.getElementById("modif-point-nom").value.trim();
       const departement = document.getElementById("modif-point-departement").value.trim();
@@ -809,15 +890,25 @@ function initialiserPanneauAdmin() {
       const lat = Number(document.getElementById("modif-point-lat").value);
       const lng = Number(document.getElementById("modif-point-lng").value);
       const description = document.getElementById("modif-point-description").value.trim();
+      const inputModifImages = document.getElementById("modif-point-images");
 
       if (!id || !nom || !departement || Number.isNaN(lat) || Number.isNaN(lng)) {
         definirMessageModifAdmin("Vérifie les champs obligatoires avant d'enregistrer.", true);
         return;
       }
 
-      definirMessageModifAdmin("Mise à jour en cours...");
+      definirMessageModifAdmin("Mise à jour et envoi des images en cours...");
 
       try {
+        const nouvellesImages = await uploaderImagesLieuSupabase(
+          inputModifImages?.files,
+          sessionAdmin.access_token
+        );
+        const imagesFinales = [
+          ...(pointExistant?.images || []),
+          ...nouvellesImages
+        ];
+
         await mettreAJourPointSupabase(
           id,
           {
@@ -828,11 +919,13 @@ function initialiserPanneauAdmin() {
             zoom,
             description,
             lat,
-            lng
+            lng,
+            images: imagesFinales
           },
           sessionAdmin.access_token
         );
 
+        if (inputModifImages) inputModifImages.value = "";
         await rafraichirPointsCartes();
         definirMessageModifAdmin("Point mis à jour dans Supabase et sur les cartes.");
       } catch (err) {
