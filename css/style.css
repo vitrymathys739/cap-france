@@ -219,6 +219,13 @@ main {
   box-shadow: 0 0 0 3px rgba(27, 75, 130, 0.14);
 }
 
+.actions-modification {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-top: 0.3rem;
+}
+
 #form-admin-login button,
 #form-admin-ajout button,
 #form-admin-modification button,
@@ -234,6 +241,10 @@ main {
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.actions-modification button {
+  margin-top: 0;
 }
 
 #form-admin-login button:hover,
@@ -258,6 +269,14 @@ main {
 
 #btn-modif-capturer-vue:hover {
   background-color: #a84824;
+}
+
+#btn-admin-supprimer {
+  background-color: #b91c1c;
+}
+
+#btn-admin-supprimer:hover {
+  background-color: #991b1b;
 }
 
 /* Supprime le cadre blanc par défaut de Leaflet autour des épingles SVG */

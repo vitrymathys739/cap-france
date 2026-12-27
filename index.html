@@ -90,8 +90,8 @@
         <p id="admin-ajout-message" role="status" aria-live="polite"></p>
 
         <hr />
-        <h3>Modifier une ville ou un lieu existant</h3>
-        <label for="select-point-modifier">Choisir un point à modifier</label>
+        <h3>Modifier ou supprimer une ville ou un lieu existant</h3>
+        <label for="select-point-modifier">Choisir un point</label>
         <select id="select-point-modifier">
           <option value="">-- Sélectionner un point --</option>
         </select>
@@ -131,7 +131,10 @@
           <label for="modif-point-images">Ajouter des images (une ou plusieurs)</label>
           <input type="file" id="modif-point-images" name="images" accept="image/*" multiple />
 
-          <button type="submit" id="btn-admin-modifier">Enregistrer les modifications</button>
+          <div class="actions-modification">
+            <button type="submit" id="btn-admin-modifier">Enregistrer les modifications</button>
+            <button type="button" id="btn-admin-supprimer">🗑️ Supprimer ce point</button>
+          </div>
         </form>
         <p id="admin-modif-message" role="status" aria-live="polite"></p>
       </div>

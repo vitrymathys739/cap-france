@@ -623,6 +623,25 @@ async function mettreAJourPointSupabase(id, payload, accessToken) {
   return data;
 }
 
+async function supprimerPointSupabase(id, accessToken) {
+  const url = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=eq.${encodeURIComponent(id)}`;
+  const res = await fetch(url, {
+    method: "DELETE",
+    headers: {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${accessToken}`,
+      Prefer: "return=representation"
+    }
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || data.msg || `Erreur DELETE Supabase (${res.status})`);
+  }
+
+  return data;
+}
+
 async function rafraichirPointsCartes() {
   donneesCapFrance = await chargerPointsDepuisSupabase();
   afficherLieuxSurCarteFrance();
@@ -734,6 +753,7 @@ function initialiserPanneauAdmin() {
   const selectModif = document.getElementById("select-point-modifier");
   const formModif = document.getElementById("form-admin-modification");
   const btnCapturerModif = document.getElementById("btn-modif-capturer-vue");
+  const btnSupprimer = document.getElementById("btn-admin-supprimer");
 
   peuplerListeModificationAdmin();
 
@@ -930,6 +950,39 @@ function initialiserPanneauAdmin() {
         definirMessageModifAdmin("Point mis à jour dans Supabase et sur les cartes.");
       } catch (err) {
         definirMessageModifAdmin(err.message || "Erreur lors de la modification.", true);
+      }
+    });
+  }
+
+  if (btnSupprimer && formModif && selectModif) {
+    btnSupprimer.addEventListener("click", async () => {
+      if (!sessionAdmin || !sessionAdmin.access_token) {
+        definirMessageModifAdmin("Session expirée ou manquante : reconnecte-toi d'abord.", true);
+        return;
+      }
+
+      const id = document.getElementById("modif-point-id")?.value;
+      const nom = document.getElementById("modif-point-nom")?.value || "ce point";
+
+      if (!id) {
+        definirMessageModifAdmin("Aucun point sélectionné.", true);
+        return;
+      }
+
+      const confirme = window.confirm(`Supprimer définitivement « ${nom} » de Supabase ?`);
+      if (!confirme) return;
+
+      definirMessageModifAdmin("Suppression en cours...", false);
+
+      try {
+        await supprimerPointSupabase(id, sessionAdmin.access_token);
+        formModif.reset();
+        formModif.classList.add("cache");
+        selectModif.value = "";
+        await rafraichirPointsCartes();
+        definirMessageModifAdmin("Point supprimé et cartes mises à jour.", false);
+      } catch (err) {
+        definirMessageModifAdmin(err.message || "Erreur lors de la suppression.", true);
       }
     });
   }
